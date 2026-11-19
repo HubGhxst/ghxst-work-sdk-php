@@ -1,0 +1,246 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Ghxst\Work;
+
+/**
+ * Cliente da Conexão de sistema do GHXST Work (docs/70 do repositório ghxst-work; referência pública em
+ * https://work.ghxst.cloud/desenvolvedores).
+ *
+ * O seu sistema manda fatos ao Work da sua empresa: pendências (Agora), avisos, contas (Finanças), números (Metas) e
+ * leads (CRM). Cada chamada vai assinada com o segredo da conexão. Tudo é seguro de repetir: cada item tem a sua
+ * chave (`ref`, `chave` + `periodo`, `chave_idem`), e mandar de novo não duplica. Por isso o cliente tenta de novo
+ * sozinho quando a rede falha, o Work está fora ou o limite estoura.
+ *
+ *   $work = new Cliente('https://work.ghxst.cloud', getenv('GHXST_WORK_CONEXAO'), getenv('GHXST_WORK_SEGREDO'));
+ *   $work->medicoes([['chave' => 'loja_pedidos_dia', 'numerador' => 42]]);
+ */
+final class Cliente
+{
+    public const PREFIXO = '/api/work/v1/conexao';
+
+    private const LOTE = ['financas' => 100, 'medicoes' => 100, 'leads' => 50, 'pendencias' => 50];
+
+    private readonly Transporte $transporte;
+
+    /** @var callable(float): void */
+    private $dormir;
+
+    public function __construct(
+        private readonly string $url,
+        private readonly string $conexao,
+        private readonly string $segredo,
+        ?Transporte $transporte = null,
+        private readonly float $tempoLimite = 10.0,
+        private readonly int $tentativas = 3,
+        ?callable $dormir = null,
+    ) {
+        if (! preg_match('#^https?://#', $url) || $conexao === '' || $segredo === '') {
+            throw new \InvalidArgumentException('Informe o endereço do Work, o id da conexão e o segredo.');
+        }
+        $this->transporte = $transporte ?? new TransporteCurl;
+        $this->dormir = $dormir ?? static fn (float $s) => usleep((int) ($s * 1_000_000));
+    }
+
+    /** Confere a assinatura de ponta a ponta: devolve a conexão (apelido, escopos) e a empresa. */
+    public function eu(): array
+    {
+        return $this->chamar('GET', '/eu');
+    }
+
+    /**
+     * O que a conexão pode mandar e o que o Work espera dela: escopos, as métricas ligadas às chaves desta conexão e os
+     * nomes das categorias e contas de Finanças.
+     */
+    public function catalogo(): array
+    {
+        return $this->chamar('GET', '/catalogo');
+    }
+
+    /**
+     * O retrato do que está esperando alguém (vira item no Agora). Com `completo`, a chave desta conexão que não vier
+     * vai a zero. A chave começa pelo apelido da conexão: `loja_pedidos_para_separar`.
+     *
+     * @param list<array{chave: string, titulo: string, pendentes: int, url?: string, minutos?: int}> $itens
+     */
+    public function pendencias(array $itens, bool $completo = true): array
+    {
+        // Um retrato completo não pode ser dividido: cada parte zeraria as chaves das outras.
+        $this->caber($itens, self::LOTE['pendencias'], 'pendências');
+
+        return $this->chamar('POST', '/pendencias', ['itens' => array_values($itens), 'completo' => $completo]);
+    }
+
+    /**
+     * Um aviso no sino, no celular e no Telegram de quem é da empresa. `para`: "administradores" ou uma lista de
+     * subjects. `chave_idem` faz o reenvio não tocar duas vezes.
+     *
+     * @param 'administradores'|list<string> $para
+     */
+    public function aviso(string|array $para, string $titulo, string $chaveIdem, ?string $corpo = null, ?string $url = null): array
+    {
+        return $this->chamar('POST', '/avisos', array_filter(['para' => $para, 'titulo' => $titulo, 'corpo' => $corpo, 'url' => $url,
+            'chave_idem' => $chaveIdem], static fn ($v) => $v !== null));
+    }
+
+    /**
+     * Contas a pagar e a receber para Finanças, com o Work como fonte: o sistema sugere, a empresa mexe lá. Única pela
+     * `ref`; valor em centavos; categoria pelo nome que ela tem em Finanças. Divide em lotes de 100.
+     *
+     * @param list<array<string, mixed>> $itens
+     * @param list<array<string, mixed>>|null $contagens clientes do mês para o unit economics
+     */
+    public function financas(array $itens, ?array $contagens = null): array
+    {
+        $partes = $this->lotes($itens, self::LOTE['financas']);
+        $saida = [];
+        foreach ($partes as $i => $lote) {
+            $corpo = ['itens' => $lote] + ($i === 0 && $contagens !== null ? ['contagens' => $contagens] : []);
+            $saida = $this->somar($saida, $this->chamar('POST', '/financas', $corpo));
+        }
+
+        return $saida;
+    }
+
+    /**
+     * Espelho de Finanças (precisa do escopo `financas_espelho`): o seu sistema é a fonte. Mande TUDO o que existe de
+     * `$de` a `$ate` (AAAA-MM): o que vier entra ou muda (mesmo pago, com `pago_em` e `conta`), e o que esta conexão
+     * espelhou nesses meses e não veio é cancelado no Work. Vai um mês por chamada, inclusive os meses vazios (é assim
+     * que um mês em que tudo foi apagado zera lá).
+     *
+     * @param list<array<string, mixed>> $itens cada um com `competencia` (AAAA-MM)
+     */
+    public function espelharFinancas(array $itens, string $de, string $ate): array
+    {
+        if (! preg_match('/^\d{4}-\d{2}$/', $de) || ! preg_match('/^\d{4}-\d{2}$/', $ate) || $de > $ate) {
+            throw new \InvalidArgumentException('de e ate são AAAA-MM, com de até ate.');
+        }
+        $porMes = [];
+        foreach ($itens as $item) {
+            $mes = (string) ($item['competencia'] ?? '');
+            if ($mes < $de || $mes > $ate) {
+                throw new \InvalidArgumentException("O item {$this->rotulo($item)} tem competência {$mes}, fora de {$de} a {$ate}.");
+            }
+            $porMes[$mes][] = $item;
+        }
+        $saida = [];
+        for ($mes = $de; $mes <= $ate; $mes = date('Y-m', strtotime($mes.'-01 +1 month'))) {
+            $doMes = $porMes[$mes] ?? [];
+            $this->caber($doMes, self::LOTE['financas'], "lançamentos de {$mes}");
+            $saida = $this->somar($saida, $this->chamar('POST', '/financas', ['itens' => $doMes, 'completo' => ['de' => $mes, 'ate' => $mes]]));
+        }
+
+        return $saida;
+    }
+
+    /**
+     * Números para as métricas de Estratégia e metas. A chave começa pelo apelido; sem `periodo`, vale hoje; o mesmo
+     * dia de novo regrava. Chave que nenhuma métrica usa volta em `sem_metrica`. Divide em lotes de 100.
+     *
+     * @param list<array{chave: string, numerador: int|float|string, denominador?: int|float|string, periodo?: string}> $itens
+     */
+    public function medicoes(array $itens): array
+    {
+        $saida = [];
+        foreach ($this->lotes($itens, self::LOTE['medicoes']) as $lote) {
+            $saida = $this->somar($saida, $this->chamar('POST', '/medicoes', ['itens' => $lote]));
+        }
+
+        return $saida;
+    }
+
+    /**
+     * Contatos que chegaram por formulário, para o CRM. Único pela `ref`. Divide em lotes de 50.
+     *
+     * @param list<array<string, mixed>> $itens
+     */
+    public function leads(array $itens): array
+    {
+        $saida = [];
+        foreach ($this->lotes($itens, self::LOTE['leads']) as $lote) {
+            $saida = $this->somar($saida, $this->chamar('POST', '/leads', ['itens' => $lote]));
+        }
+
+        return $saida;
+    }
+
+    /**
+     * Uma chamada assinada, com novas tentativas para o que é passageiro. Cada tentativa leva nonce e hora novos.
+     *
+     * @param array<string, mixed>|null $corpo
+     */
+    public function chamar(string $metodo, string $caminho, ?array $corpo = null): array
+    {
+        $uri = self::PREFIXO.$caminho;
+        $json = $corpo === null ? '' : json_encode($corpo, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        $espera = 1.0;
+        for ($tentativa = 1; ; $tentativa++) {
+            try {
+                return $this->umaVez($metodo, $uri, $json);
+            } catch (ErroDoWork $e) {
+                if (! $e->passageiro() || $tentativa >= $this->tentativas) {
+                    throw $e;
+                }
+                ($this->dormir)($espera);
+                $espera *= 2;
+            }
+        }
+    }
+
+    private function umaVez(string $metodo, string $uri, string $json): array
+    {
+        $cab = Assinatura::cabecalhos($this->conexao, $this->segredo, $metodo, $uri, $json)
+            + ['Accept' => 'application/json', 'Content-Type' => 'application/json', 'User-Agent' => 'ghxst-work-sdk-php/1'];
+        try {
+            $r = $this->transporte->enviar($metodo, rtrim($this->url, '/').$uri, $cab, $json, $this->tempoLimite);
+        } catch (\RuntimeException $e) {
+            throw new ErroDoWork($e->getMessage(), 0);
+        }
+        $dados = json_decode($r['corpo'], true);
+        if ($r['status'] >= 400 || $r['status'] < 200) {
+            $msg = is_array($dados) ? (string) ($dados['erro'] ?? $dados['message'] ?? '') : '';
+            throw new ErroDoWork(trim('O GHXST Work respondeu '.$r['status'].'. '.$msg), $r['status'], is_array($dados) ? $dados : null);
+        }
+
+        return is_array($dados) ? $dados : [];
+    }
+
+    /** @return list<list<mixed>> */
+    private function lotes(array $itens, int $tamanho): array
+    {
+        $itens = array_values($itens);
+
+        return $itens === [] ? [[]] : array_chunk($itens, $tamanho);
+    }
+
+    private function caber(array $itens, int $max, string $o): void
+    {
+        if (count($itens) > $max) {
+            throw new \LengthException("Mais de {$max} {$o} numa chamada só: o retrato completo não pode ser dividido.");
+        }
+    }
+
+    /** Junta as respostas dos lotes: números somam, listas emendam. */
+    private function somar(array $a, array $b): array
+    {
+        foreach ($b as $k => $v) {
+            if (! array_key_exists($k, $a)) {
+                $a[$k] = $v;
+            } elseif (is_int($v) && is_int($a[$k])) {
+                $a[$k] += $v;
+            } elseif (is_array($v) && is_array($a[$k]) && array_is_list($v) && array_is_list($a[$k])) {
+                $a[$k] = array_values(array_unique([...$a[$k], ...$v], SORT_REGULAR));
+            } else {
+                $a[$k] = $v;
+            }
+        }
+
+        return $a;
+    }
+
+    private function rotulo(array $item): string
+    {
+        return (string) ($item['ref'] ?? $item['chave'] ?? '?');
+    }
+}

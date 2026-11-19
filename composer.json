@@ -1,0 +1,23 @@
+{
+    "name": "ghxst/work-sdk",
+    "description": "Cliente PHP da Conexão de sistema do GHXST Work: mande pendências, avisos, contas, medições e leads ao Work da sua empresa.",
+    "type": "library",
+    "license": "MIT",
+    "keywords": ["ghxst", "work", "integracao", "api"],
+    "homepage": "https://work.ghxst.cloud/desenvolvedores",
+    "require": {
+        "php": "^8.2",
+        "ext-curl": "*",
+        "ext-json": "*"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.5"
+    },
+    "autoload": {
+        "psr-4": { "Ghxst\\Work\\": "src/" }
+    },
+    "autoload-dev": {
+        "psr-4": { "Ghxst\\Work\\Testes\\": "tests/" }
+    },
+    "minimum-stability": "stable"
+}

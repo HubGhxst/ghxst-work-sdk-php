@@ -1,0 +1,114 @@
+# GHXST Work: cliente PHP da Conexão de sistema
+
+Ligue o sistema da sua empresa (loja, ERP, site, app) ao [GHXST Work](https://work.ghxst.cloud). Ele passa a mandar
+sozinho o que hoje alguém copia à mão:
+
+| Escopo | O que manda | Onde aparece no Work |
+|---|---|---|
+| `pendencias` | o que está esperando alguém (pedidos para separar, cadastros para aprovar) | Agora, com o número e o link |
+| `avisos` | um aviso para a equipe | sino, celular e Telegram |
+| `financas` | contas a pagar e a receber | Finanças (o Work é a fonte: a equipe mexe lá) |
+| `financas_espelho` | o dinheiro inteiro de outro sistema: cria, muda e apaga | Finanças, só leitura (o seu sistema é a fonte) |
+| `medicoes` | números do dia | métricas de Estratégia e metas |
+| `leads` | contatos que chegaram por formulário | CRM |
+
+A referência completa (cada campo, cada resposta, cada erro) está em
+<https://work.ghxst.cloud/desenvolvedores>.
+
+## 1. Crie a conexão no Work
+
+Em **Pessoas e times → Sistemas conectados** (dono ou administrador): nome, apelido (só letras, como `loja`), o domínio
+do seu sistema e o que ele pode mandar. Gere o segredo: ele aparece **uma vez**. Guarde o id da conexão e o segredo no
+cofre do seu sistema (variável de ambiente), nunca no código.
+
+## 2. Instale
+
+O pacote ainda não está no Packagist. Aponte o Composer para este repositório:
+
+```bash
+composer config repositories.ghxst-work vcs https://github.com/HubGhxst/ghxst-work-sdk-php
+composer require ghxst/work-sdk:^1.0
+```
+
+PHP 8.2 ou mais novo, com `curl` e `json`. Sem outras dependências.
+
+## 3. Use
+
+```php
+use Ghxst\Work\Cliente;
+use Ghxst\Work\ErroDoWork;
+
+$work = new Cliente('https://work.ghxst.cloud', getenv('GHXST_WORK_CONEXAO'), getenv('GHXST_WORK_SEGREDO'));
+
+$work->eu();        // confere a assinatura de ponta a ponta
+$work->catalogo();  // o que o Work espera: chaves das métricas, nomes das categorias e contas
+
+// Números do dia para o Metas. A chave começa pelo apelido da conexão.
+$work->medicoes([
+    ['chave' => 'loja_pedidos_dia', 'numerador' => 42],
+    ['chave' => 'loja_conversao', 'numerador' => 37, 'denominador' => 1200, 'periodo' => '2026-11-18'],
+]);
+
+// O retrato do que espera alguém: chave que não vier vai a zero.
+$work->pendencias([
+    ['chave' => 'loja_separar', 'titulo' => 'Pedidos para separar', 'pendentes' => 7, 'url' => 'https://loja.exemplo.com/pedidos'],
+]);
+
+// Contas para Finanças (valor em centavos; categoria pelo nome que ela tem lá).
+$work->financas([
+    ['ref' => 'receita-2026-11', 'tipo' => 'receber', 'descricao' => 'Vendas de novembro', 'valor' => 4787800,
+     'competencia' => '2026-11', 'categoria' => 'Venda de mercadorias', 'contraparte' => 'Stripe'],
+]);
+
+try {
+    $work->leads([['ref' => 'contato-512', 'nome' => 'Ana', 'email' => 'ana@exemplo.com', 'formulario' => 'Orçamento']]);
+} catch (ErroDoWork $e) {
+    // $e->status: 401 assinatura, 403 escopo, 409 módulo desligado, 422 corpo, 429 limite. Rede é 0.
+}
+```
+
+### Espelho de Finanças
+
+Para quem lança o dinheiro em outro sistema e quer o Work igual a ele (marque `financas_espelho` na conexão). Mande
+tudo o que existe na faixa de meses; o que sumiu lá é cancelado aqui:
+
+```php
+$work->espelharFinancas($todosOsLancamentos, '2026-01', '2026-11');
+```
+
+Cada item pode vir pago (`pago_em` e `conta`, pelo nome da conta em Finanças). Um gasto pago quita a conta que um
+recorrente do Work previu para o mesmo mês e fornecedor, em vez de criar outra.
+
+## Regras que valem para tudo
+
+- **Repetir é seguro.** Cada item tem a sua chave (`ref`; `chave` + `periodo`; `chave_idem`), e mandar de novo não
+  duplica. Por isso o cliente tenta de novo sozinho (até 3 vezes) quando a rede cai, o Work está fora ou o limite
+  estoura, sempre com assinatura nova.
+- **A empresa é a da conexão.** Nada no corpo escolhe empresa.
+- **Links só no seu domínio.** Link fora do domínio da conexão entra sem link.
+- **Limite:** 300 chamadas por minuto por conexão. Lotes: 100 itens (Finanças e medições), 50 (leads e pendências); o
+  cliente divide sozinho, menos o retrato completo, que não pode ser dividido.
+
+## Assinatura (para quem não usa PHP)
+
+Cada chamada leva quatro cabeçalhos:
+
+| Cabeçalho | Valor |
+|---|---|
+| `X-Ghxst-Conexao` | o id da conexão |
+| `X-Ghxst-Timestamp` | segundos Unix; vale 5 minutos para cada lado |
+| `X-Ghxst-Nonce` | hex de 16 a 64 caracteres, nunca repetido |
+| `X-Ghxst-Signature` | hex de HMAC-SHA256 da canônica, com o segredo |
+
+Canônica: `MÉTODO\nURI\nTIMESTAMP\nNONCE\nsha256(corpo)`, em que a URI é o caminho com a query
+(`/api/work/v1/conexao/medicoes`) e o corpo vazio de um GET tem o sha256 da string vazia. Toda recusa é `401` sem
+detalhe.
+
+## Desenvolvimento
+
+```bash
+composer install
+vendor/bin/phpunit
+```
+
+Licença MIT.
