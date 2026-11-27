@@ -166,6 +166,19 @@ final class Cliente
     }
 
     /**
+     * Publicações agendadas e feitas para a lente Marketing do calendário (escopo `calendario`). Única pela `ref`;
+     * `estado` é agendado, publicado ou cancelado (cancelado sai do calendário). Até 200 por chamada.
+     *
+     * @param list<array{ref: string, titulo?: string, inicio?: string, fim?: string, dia_inteiro?: bool, descricao?: string, url?: string, estado?: string}> $itens
+     */
+    public function calendario(array $itens): array
+    {
+        $this->caber($itens, 200, 'itens do calendário');
+
+        return $this->chamar('POST', '/calendario', ['itens' => array_values($itens)]);
+    }
+
+    /**
      * Uma chamada assinada, com novas tentativas para o que é passageiro. Cada tentativa leva nonce e hora novos.
      *
      * @param array<string, mixed>|null $corpo
@@ -191,7 +204,7 @@ final class Cliente
     private function umaVez(string $metodo, string $uri, string $json): array
     {
         $cab = Assinatura::cabecalhos($this->conexao, $this->segredo, $metodo, $uri, $json)
-            + ['Accept' => 'application/json', 'Content-Type' => 'application/json', 'User-Agent' => 'ghxst-work-sdk-php/1'];
+            + ['Accept' => 'application/json', 'Content-Type' => 'application/json', 'User-Agent' => 'ghxst-work-sdk-php/2'];
         try {
             $r = $this->transporte->enviar($metodo, rtrim($this->url, '/').$uri, $cab, $json, $this->tempoLimite);
         } catch (\RuntimeException $e) {

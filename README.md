@@ -11,6 +11,8 @@ sozinho o que hoje alguém copia à mão:
 | `financas_espelho` | o dinheiro inteiro de outro sistema: cria, muda e apaga | Finanças, só leitura (o seu sistema é a fonte) |
 | `medicoes` | números do dia | métricas de Estratégia e metas |
 | `leads` | contatos que chegaram por formulário | CRM |
+| `calendario` | publicações agendadas e feitas | lente Marketing do calendário (Tarefas) |
+| `catalogo_leitura` | **lê** os produtos, as ofertas e os documentos certificados (`catalogo()`) | é a única leitura de uma conexão |
 
 A referência completa (cada campo, cada resposta, cada erro) está em
 <https://work.ghxst.cloud/desenvolvedores>.
@@ -27,7 +29,7 @@ O pacote ainda não está no Packagist. Aponte o Composer para este repositório
 
 ```bash
 composer config repositories.ghxst-work vcs https://github.com/HubGhxst/ghxst-work-sdk-php
-composer require ghxst/work-sdk:^1.0
+composer require ghxst/work-sdk:^2.0
 ```
 
 PHP 8.2 ou mais novo, com `curl` e `json`. Sem outras dependências.
@@ -78,6 +80,39 @@ $work->espelharFinancas($todosOsLancamentos, '2026-01', '2026-11');
 
 Cada item pode vir pago (`pago_em` e `conta`, pelo nome da conta em Finanças). Um gasto pago quita a conta que um
 recorrente do Work previu para o mesmo mês e fornecedor, em vez de criar outra.
+
+## Versão 2: webhooks e robô
+
+**Receber webhooks do Work** (Pessoas e acesso, Webhooks): confira cada entrega antes de ler o corpo, com o corpo cru.
+
+```php
+use Ghxst\Work\WebhookVerificador;
+
+$corpo = file_get_contents('php://input');
+if (! WebhookVerificador::verificar($corpo, getallheaders(), getenv('GHXST_WEBHOOK_SEGREDO'))) {
+    http_response_code(401);
+    exit;
+}
+$id = WebhookVerificador::idDaEntrega(getallheaders()); // guarde e descarte o repetido
+$evento = WebhookVerificador::evento(getallheaders());  // ex.: documentos.certificado
+```
+
+A assinatura é HMAC-SHA256 de `X-Ghxst-Timestamp.X-Ghxst-Nonce.corpo` com o segredo do webhook (`ghxw_…`), em
+`X-Ghxst-Signature: sha256=<hex>`; entrega com mais de 5 minutos é recusada. O evento só traz identificadores: busque o
+resto pela API.
+
+**Ler o Work com um robô** (Pessoas e acesso, Robôs; token com as permissões do perfil dele):
+
+```php
+use Ghxst\Work\ClienteRobo;
+
+$robo = new ClienteRobo('https://work.ghxst.cloud', getenv('GHXST_WORK_ROBO_TOKEN'));
+$contexto = $robo->llmsTxt(completo: true);          // os documentos certificados, para um agente de IA
+$tom = $robo->buscarDocumentos('tom de voz');
+$feed = $robo->eventos(['documentos', 'crm'], $cursoresGuardados);
+```
+
+Só a leitura (GET) repete sozinha; escrita pelo robô leva a sua `chave_idem`.
 
 ## Regras que valem para tudo
 
