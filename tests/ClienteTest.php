@@ -64,6 +64,23 @@ final class ClienteTest extends TestCase
         $this->assertSame(hash_hmac('sha256', Assinatura::canonica('GET', '/api/work/v1/conexao/eu', $c['X-Ghxst-Timestamp'], $c['X-Ghxst-Nonce'], ''), 'ghxc_segredo'), $c['X-Ghxst-Signature']);
     }
 
+    public function test_logo_da_marca_devolve_os_bytes_e_nulo_sem_a_versao(): void
+    {
+        $svg = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+        $t = new TransporteFalso([['status' => 503, 'corpo' => ''], ['status' => 200, 'corpo' => $svg], ['status' => 404, 'corpo' => '{"erro":"A empresa não tem esta versão do logo."}']]);
+        $esperas = [];
+        $cliente = $this->cliente($t, $esperas);
+        $this->assertSame($svg, $cliente->logoDaMarca('principal'));
+        $this->assertSame('https://work.exemplo.com/api/work/v1/conexao/marca/logos/principal', $t->pedidos[1]['url']);
+        $c = $t->pedidos[1]['cabecalhos'];
+        $this->assertSame(hash_hmac('sha256', Assinatura::canonica('GET', '/api/work/v1/conexao/marca/logos/principal', $c['X-Ghxst-Timestamp'], $c['X-Ghxst-Nonce'], ''), 'ghxc_segredo'), $c['X-Ghxst-Signature']);
+        $this->assertSame([1.0], $esperas);
+        $this->assertNull($cliente->logoDaMarca('escuro'));
+
+        $this->expectException(\InvalidArgumentException::class);
+        $cliente->logoDaMarca('../eu');
+    }
+
     public function test_tenta_de_novo_o_passageiro_com_nonce_novo_e_desiste_do_resto(): void
     {
         $t = new TransporteFalso([new \RuntimeException('caiu'), ['status' => 503, 'corpo' => ''], ['status' => 200, 'corpo' => '{"recebidas":1}']]);

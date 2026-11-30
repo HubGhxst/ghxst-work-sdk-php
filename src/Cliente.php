@@ -51,11 +51,33 @@ final class Cliente
 
     /**
      * O que a conexão pode mandar e o que o Work espera dela: escopos, as métricas ligadas às chaves desta conexão e os
-     * nomes das categorias e contas de Finanças.
+     * nomes das categorias e contas de Finanças. Com `catalogo_leitura`, também os produtos e os documentos
+     * certificados; com `marca_leitura`, a identidade visual da empresa em `marca` (versão, cores, fontes, regras do
+     * logo e o `sha256` de cada versão do logo).
      */
     public function catalogo(): array
     {
         return $this->chamar('GET', '/catalogo');
+    }
+
+    /**
+     * Os bytes de uma versão do logo da empresa (`principal`, `escuro` ou `uma_cor`; escopo `marca_leitura`), ou nulo
+     * quando a empresa não tem essa versão. O tipo e o `sha256` estão em `catalogo()['marca']['logos']`: baixe só
+     * quando o `sha256` mudar.
+     */
+    public function logoDaMarca(string $versao): ?string
+    {
+        if (! in_array($versao, ['principal', 'escuro', 'uma_cor'], true)) {
+            throw new \InvalidArgumentException('A versão do logo é principal, escuro ou uma_cor.');
+        }
+        try {
+            return $this->tentar(fn () => $this->umaVezCrua('GET', self::PREFIXO.'/marca/logos/'.$versao, ''));
+        } catch (ErroDoWork $e) {
+            if ($e->getCode() === 404) {
+                return null;
+            }
+            throw $e;
+        }
     }
 
     /**
@@ -187,10 +209,25 @@ final class Cliente
     {
         $uri = self::PREFIXO.$caminho;
         $json = $corpo === null ? '' : json_encode($corpo, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+
+        return $this->tentar(function () use ($metodo, $uri, $json): array {
+            $dados = json_decode($this->umaVezCrua($metodo, $uri, $json), true);
+
+            return is_array($dados) ? $dados : [];
+        });
+    }
+
+    /**
+     * @template T
+     * @param callable(): T $chamada
+     * @return T
+     */
+    private function tentar(callable $chamada): mixed
+    {
         $espera = 1.0;
         for ($tentativa = 1; ; $tentativa++) {
             try {
-                return $this->umaVez($metodo, $uri, $json);
+                return $chamada();
             } catch (ErroDoWork $e) {
                 if (! $e->passageiro() || $tentativa >= $this->tentativas) {
                     throw $e;
@@ -201,7 +238,8 @@ final class Cliente
         }
     }
 
-    private function umaVez(string $metodo, string $uri, string $json): array
+    /** Uma tentativa; devolve o corpo como veio (JSON ou os bytes do logo). */
+    private function umaVezCrua(string $metodo, string $uri, string $json): string
     {
         $cab = Assinatura::cabecalhos($this->conexao, $this->segredo, $metodo, $uri, $json)
             + ['Accept' => 'application/json', 'Content-Type' => 'application/json', 'User-Agent' => 'ghxst-work-sdk-php/2'];
@@ -210,13 +248,13 @@ final class Cliente
         } catch (\RuntimeException $e) {
             throw new ErroDoWork($e->getMessage(), 0);
         }
-        $dados = json_decode($r['corpo'], true);
         if ($r['status'] >= 400 || $r['status'] < 200) {
+            $dados = json_decode($r['corpo'], true);
             $msg = is_array($dados) ? (string) ($dados['erro'] ?? $dados['message'] ?? '') : '';
             throw new ErroDoWork(trim('O GHXST Work respondeu '.$r['status'].'. '.$msg), $r['status'], is_array($dados) ? $dados : null);
         }
 
-        return is_array($dados) ? $dados : [];
+        return $r['corpo'];
     }
 
     /** @return list<list<mixed>> */

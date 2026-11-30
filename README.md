@@ -12,7 +12,8 @@ sozinho o que hoje alguém copia à mão:
 | `medicoes` | números do dia | métricas de Estratégia e metas |
 | `leads` | contatos que chegaram por formulário | CRM |
 | `calendario` | publicações agendadas e feitas | lente Marketing do calendário (Tarefas) |
-| `catalogo_leitura` | **lê** os produtos, as ofertas e os documentos certificados (`catalogo()`) | é a única leitura de uma conexão |
+| `catalogo_leitura` | **lê** os produtos, as ofertas e os documentos certificados (`catalogo()`) | uma das duas leituras de uma conexão |
+| `marca_leitura` | **lê** a identidade visual da empresa: cores, fontes, regras do logo (`catalogo()['marca']`) e os logos (`logoDaMarca()`) | a outra leitura |
 
 A referência completa (cada campo, cada resposta, cada erro) está em
 <https://work.ghxst.cloud/desenvolvedores>.
@@ -44,6 +45,12 @@ $work = new Cliente('https://work.ghxst.cloud', getenv('GHXST_WORK_CONEXAO'), ge
 
 $work->eu();        // confere a assinatura de ponta a ponta
 $work->catalogo();  // o que o Work espera: chaves das métricas, nomes das categorias e contas
+
+// Com marca_leitura: a identidade visual, e os bytes do logo só quando o sha256 mudar.
+$marca = $work->catalogo()['marca'];
+if ($marca['logos']['principal'] !== null && $marca['logos']['principal']['sha256'] !== $shaQueEuTenho) {
+    $svgOuPng = $work->logoDaMarca('principal'); // nulo se a empresa não tem a versão
+}
 
 // Números do dia para o Metas. A chave começa pelo apelido da conexão.
 $work->medicoes([
