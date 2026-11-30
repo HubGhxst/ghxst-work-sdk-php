@@ -14,6 +14,7 @@ sozinho o que hoje alguém copia à mão:
 | `calendario` | publicações agendadas e feitas | lente Marketing do calendário (Tarefas) |
 | `catalogo_leitura` | **lê** os produtos, as ofertas e os documentos certificados (`catalogo()`) | uma das duas leituras de uma conexão |
 | `marca_leitura` | **lê** a identidade visual da empresa: cores, fontes, regras do logo (`catalogo()['marca']`) e os logos (`logoDaMarca()`) | a outra leitura |
+| `consumo` | o gasto de IA e de APIs pagas por dia (`consumo()`), e **lê** os tetos de gasto que o Work guarda para o seu sistema (`tetosDeConsumo()`) | Consumo |
 
 A referência completa (cada campo, cada resposta, cada erro) está em
 <https://work.ghxst.cloud/desenvolvedores>.
@@ -69,6 +70,17 @@ $work->financas([
      'competencia' => '2026-11', 'categoria' => 'Venda de mercadorias', 'contraparte' => 'Stripe'],
 ]);
 
+// Com consumo: o gasto do dia UTC por provedor e modelo (de hora em hora; o mesmo dia de novo regrava).
+$work->consumo([
+    ['dia' => gmdate('Y-m-d'), 'sistema' => 'loja', 'componente' => 'atendimento', 'provedor' => 'anthropic',
+     'servico' => 'claude-sonnet-5-5', 'conta' => 'anthropic:'.Cliente::digital(getenv('ANTHROPIC_API_KEY')),
+     'chamadas' => 412, 'unidades' => ['tokens_entrada' => 1830400, 'tokens_saida' => 220150],
+     'custo' => '6.912400', 'moeda' => 'USD', 'fonte' => 'estimativa'],
+], freios: [['sistema' => 'loja', 'provedor' => 'anthropic', 'periodo' => 'dia', 'teto' => '5', 'moeda' => 'USD', 'origem' => 'work', 'versao' => 3]]);
+
+// Os tetos que o Work guarda para o seu sistema: guarde a última cópia e freie com ela, nunca com zero.
+$tetos = $work->tetosDeConsumo(); // ['versao' => 3, 'itens' => [...]], ou nulo sem o escopo
+
 try {
     $work->leads([['ref' => 'contato-512', 'nome' => 'Ana', 'email' => 'ana@exemplo.com', 'formulario' => 'Orçamento']]);
 } catch (ErroDoWork $e) {
@@ -123,12 +135,12 @@ Só a leitura (GET) repete sozinha; escrita pelo robô leva a sua `chave_idem`.
 
 ## Regras que valem para tudo
 
-- **Repetir é seguro.** Cada item tem a sua chave (`ref`; `chave` + `periodo`; `chave_idem`), e mandar de novo não
+- **Repetir é seguro.** Cada item tem a sua chave (`ref`; `chave` + `periodo`; `chave_idem`; no consumo, o dia com sistema, componente, provedor, serviço, conta e fonte), e mandar de novo não
   duplica. Por isso o cliente tenta de novo sozinho (até 3 vezes) quando a rede cai, o Work está fora ou o limite
   estoura, sempre com assinatura nova.
 - **A empresa é a da conexão.** Nada no corpo escolhe empresa.
 - **Links só no seu domínio.** Link fora do domínio da conexão entra sem link.
-- **Limite:** 300 chamadas por minuto por conexão. Lotes: 100 itens (Finanças e medições), 50 (leads e pendências); o
+- **Limite:** 300 chamadas por minuto por conexão. Lotes: 500 itens (consumo), 100 (Finanças e medições), 50 (leads e pendências); o
   cliente divide sozinho, menos o retrato completo, que não pode ser dividido.
 
 ## Assinatura (para quem não usa PHP)

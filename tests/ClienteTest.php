@@ -128,6 +128,35 @@ final class ClienteTest extends TestCase
         $this->cliente(new TransporteFalso())->espelharFinancas([['ref' => 'c', 'competencia' => '2026-12']], '2026-09', '2026-11');
     }
 
+    public function test_consumo_divide_sem_completo_e_manda_os_freios_so_no_primeiro_lote(): void
+    {
+        $t = new TransporteFalso([
+            ['status' => 200, 'corpo' => '{"gravados":500,"iguais":0,"apagados":0,"recusados":[],"freios":1,"freios_recusados":[]}'],
+            ['status' => 200, 'corpo' => '{"gravados":2,"iguais":1,"apagados":0,"recusados":[{"indice":0,"motivo":"m"}],"freios":null,"freios_recusados":[]}'],
+        ]);
+        $itens = array_fill(0, 503, ['dia' => '2026-11-30', 'sistema' => 'loja', 'provedor' => 'anthropic', 'servico' => 'claude-sonnet-5-5', 'fonte' => 'estimativa']);
+        $r = $this->cliente($t)->consumo($itens, [['sistema' => 'loja', 'periodo' => 'dia', 'teto' => '5', 'moeda' => 'USD']]);
+        $this->assertSame([502, 1, 1], [$r['gravados'], $r['iguais'], count($r['recusados'])]);
+        $this->assertStringEndsWith('/api/work/v1/conexao/consumo', $t->pedidos[0]['url']);
+        $this->assertArrayHasKey('freios', json_decode($t->pedidos[0]['corpo'], true));
+        $this->assertArrayNotHasKey('freios', json_decode($t->pedidos[1]['corpo'], true));
+        $this->assertSame('ba7816bf', Cliente::digital('abc'));
+
+        $this->expectException(\LengthException::class);
+        $this->cliente(new TransporteFalso())->consumo($itens, null, true);
+    }
+
+    public function test_tetos_de_consumo_vem_do_catalogo_e_sao_nulos_sem_o_escopo(): void
+    {
+        $t = new TransporteFalso([
+            ['status' => 200, 'corpo' => '{"consumo":{"tetos":{"versao":3,"atualizados_em":null,"itens":[{"componente":null,"provedor":"anthropic","periodo":"dia","teto":"5.0000","moeda":"USD"}]}}}'],
+            ['status' => 200, 'corpo' => '{"consumo":null}'],
+        ]);
+        $c = $this->cliente($t);
+        $this->assertSame(3, $c->tetosDeConsumo()['versao']);
+        $this->assertNull($c->tetosDeConsumo());
+    }
+
     public function test_retrato_completo_grande_demais_nao_e_dividido(): void
     {
         $this->expectException(\LengthException::class);

@@ -9,7 +9,7 @@ namespace Ghxst\Work;
  * https://work.ghxst.cloud/desenvolvedores).
  *
  * O seu sistema manda fatos ao Work da sua empresa: pendências (Agora), avisos, contas (Finanças), números (Metas) e
- * leads (CRM). Cada chamada vai assinada com o segredo da conexão. Tudo é seguro de repetir: cada item tem a sua
+ * leads (CRM), e o consumo de IA e de APIs pagas. Cada chamada vai assinada com o segredo da conexão. Tudo é seguro de repetir: cada item tem a sua
  * chave (`ref`, `chave` + `periodo`, `chave_idem`), e mandar de novo não duplica. Por isso o cliente tenta de novo
  * sozinho quando a rede falha, o Work está fora ou o limite estoura.
  *
@@ -20,7 +20,7 @@ final class Cliente
 {
     public const PREFIXO = '/api/work/v1/conexao';
 
-    private const LOTE = ['financas' => 100, 'medicoes' => 100, 'leads' => 50, 'pendencias' => 50];
+    private const LOTE = ['financas' => 100, 'medicoes' => 100, 'leads' => 50, 'pendencias' => 50, 'consumo' => 500];
 
     private readonly Transporte $transporte;
 
@@ -198,6 +198,54 @@ final class Cliente
         $this->caber($itens, 200, 'itens do calendário');
 
         return $this->chamar('POST', '/calendario', ['itens' => array_values($itens)]);
+    }
+
+    /**
+     * O consumo de IA e de APIs pagas do dia (escopo `consumo`). Cada item é o retrato de um dia UTC por sistema,
+     * componente, provedor, serviço, conta e fonte; o mesmo dia de novo regrava. `custo` vai em texto, na moeda original
+     * ("6.912400"), ou nulo quando o provedor cobra por mensalidade. `conta` é `provedor:` + `Cliente::digital($chave)`,
+     * nunca a chave. `$freios` (opcional) é o retrato inteiro dos tetos que o seu sistema está aplicando.
+     *
+     * Com `$completo`, o que esta conexão tinha nos dias mandados e não veio sai: por isso o retrato completo não é
+     * dividido (até 500 itens). Sem ele, divide em lotes de 500, com os freios só no primeiro.
+     *
+     * @param list<array<string, mixed>> $itens
+     * @param list<array<string, mixed>>|null $freios
+     */
+    public function consumo(array $itens, ?array $freios = null, bool $completo = false): array
+    {
+        if ($completo) {
+            $this->caber($itens, self::LOTE['consumo'], 'itens de consumo');
+
+            return $this->chamar('POST', '/consumo', ['itens' => array_values($itens), 'completo' => true] + ($freios !== null ? ['freios' => array_values($freios)] : []));
+        }
+        $saida = [];
+        foreach ($this->lotes($itens, self::LOTE['consumo']) as $i => $lote) {
+            $corpo = ['itens' => $lote] + ($i === 0 && $freios !== null ? ['freios' => array_values($freios)] : []);
+            $saida = $this->somar($saida, $this->chamar('POST', '/consumo', $corpo));
+        }
+
+        return $saida;
+    }
+
+    /**
+     * Os tetos de gasto que o Work guarda para o seu sistema (escopo `consumo`): `['versao' => int, 'itens' => [...]]`,
+     * ou nulo sem o escopo. Leia a cada hora, guarde a última cópia e freie com ela: o Work fora do ar não deve parar o
+     * seu freio. Teto zero nunca vem daqui; desligar o freio é só no seu sistema.
+     *
+     * @return array{versao: int, atualizados_em: ?string, itens: list<array<string, mixed>>}|null
+     */
+    public function tetosDeConsumo(): ?array
+    {
+        $c = $this->catalogo()['consumo'] ?? null;
+
+        return is_array($c) ? ($c['tetos'] ?? null) : null;
+    }
+
+    /** A impressão digital de uma chave de API: os 8 primeiros hex do sha256. É o que vai em `conta`; a chave nunca vai. */
+    public static function digital(string $chave): string
+    {
+        return substr(hash('sha256', $chave), 0, 8);
     }
 
     /**

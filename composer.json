@@ -1,6 +1,6 @@
 {
     "name": "ghxst/work-sdk",
-    "description": "Cliente PHP da Conexão de sistema do GHXST Work: mande pendências, avisos, contas, medições e leads ao Work da sua empresa.",
+    "description": "Cliente PHP da Conexão de sistema do GHXST Work: mande pendências, avisos, contas, medições, leads e o consumo de APIs ao Work da sua empresa.",
     "type": "library",
     "license": "MIT",
     "keywords": ["ghxst", "work", "integracao", "api"],
