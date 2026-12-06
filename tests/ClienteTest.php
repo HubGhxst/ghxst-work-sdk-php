@@ -162,4 +162,30 @@ final class ClienteTest extends TestCase
         $this->expectException(\LengthException::class);
         $this->cliente(new TransporteFalso())->pendencias(array_fill(0, 51, ['chave' => 'loja_x', 'titulo' => 'X', 'pendentes' => 1]));
     }
+
+    public function test_leituras_assinam_a_uri_com_a_query_e_conversoes_vai_inteiro(): void
+    {
+        $t = new TransporteFalso([
+            ['status' => 200, 'corpo' => '{"desde":"2026-11-01","ate":"2026-12-06","hash":"h","series":[]}'],
+            ['status' => 202, 'corpo' => '{"recebido":true,"site":"vixitor","periodo":"2026-12-05","linhas":1,"igual":false}'],
+            ['status' => 200, 'corpo' => '{"desde":"2026-11-01","ate":"2026-11-30","hash":"h","dias":[]}'],
+        ]);
+        $c = $this->cliente($t);
+        $this->assertSame('h', $c->lerMedicoes('2026-11-01')['hash']);
+        $dia = ['versao' => 1, 'site' => 'vixitor', 'periodo' => '2026-12-05', 'moeda' => 'BRL', 'atribuicao' => 'ultimo_toque_campanha_30d',
+            'linhas' => [['utm_campaign' => 'x', 'utm_content' => '4821', 'cadastros' => 1]], 'totais' => ['cadastros' => 1]];
+        $this->assertSame(1, $c->conversoes($dia)['linhas']);
+        $this->assertSame([], $c->lerConversoes('2026-11-01', '2026-11-30')['dias']);
+
+        $p = $t->pedidos[0];
+        $this->assertSame(['GET', 'https://work.exemplo.com/api/work/v1/conexao/medicoes?desde=2026-11-01', ''], [$p['metodo'], $p['url'], $p['corpo']]);
+        $cab = $p['cabecalhos'];
+        $this->assertSame(hash_hmac('sha256', implode("
+", ['GET', '/api/work/v1/conexao/medicoes?desde=2026-11-01', $cab['X-Ghxst-Timestamp'], $cab['X-Ghxst-Nonce'], hash('sha256', '')]), 'ghxc_segredo'), $cab['X-Ghxst-Signature']);
+        $this->assertSame($dia, json_decode($t->pedidos[1]['corpo'], true));
+        $this->assertStringEndsWith('/conversoes?desde=2026-11-01&ate=2026-11-30', $t->pedidos[2]['url']);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $c->lerConversoes('01/11/2026');
+    }
 }

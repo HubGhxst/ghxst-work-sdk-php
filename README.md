@@ -12,9 +12,12 @@ sozinho o que hoje alguém copia à mão:
 | `medicoes` | números do dia | métricas de Estratégia e metas |
 | `leads` | contatos que chegaram por formulário | CRM |
 | `calendario` | publicações agendadas e feitas | lente Marketing do calendário (Tarefas) |
-| `catalogo_leitura` | **lê** os produtos, as ofertas e os documentos certificados (`catalogo()`) | uma das duas leituras de uma conexão |
-| `marca_leitura` | **lê** a identidade visual da empresa: cores, fontes, regras do logo (`catalogo()['marca']`) e os logos (`logoDaMarca()`) | a outra leitura |
+| `catalogo_leitura` | **lê** os produtos, as ofertas e os documentos certificados (`catalogo()`) | o seu sistema |
+| `marca_leitura` | **lê** a identidade visual da empresa: cores, fontes, regras do logo (`catalogo()['marca']`) e os logos (`logoDaMarca()`) | o seu sistema |
 | `consumo` | o gasto de IA e de APIs pagas por dia (`consumo()`), e **lê** os tetos de gasto que o Work guarda para o seu sistema (`tetosDeConsumo()`) | Consumo |
+| `medicoes_leitura` | **lê** os números que todas as conexões da empresa mandaram, com ou sem métrica (`lerMedicoes()`, desde a v2.2.0) | o seu sistema |
+| `conversoes` | conversões e receita por campanha e anúncio (UTM), por site e dia (`conversoes()`, desde a v2.2.0) | lido por outro sistema da empresa |
+| `conversoes_leitura` | **lê** as conversões por campanha da empresa (`lerConversoes()`, desde a v2.2.0) | o seu sistema |
 
 A referência completa (cada campo, cada resposta, cada erro) está em
 <https://work.ghxst.cloud/desenvolvedores>.
@@ -31,7 +34,7 @@ O pacote ainda não está no Packagist. Aponte o Composer para este repositório
 
 ```bash
 composer config repositories.ghxst-work vcs https://github.com/HubGhxst/ghxst-work-sdk-php
-composer require ghxst/work-sdk:^2.0
+composer require ghxst/work-sdk:^2.2
 ```
 
 PHP 8.2 ou mais novo, com `curl` e `json`. Sem outras dependências.
@@ -80,6 +83,17 @@ $work->consumo([
 
 // Os tetos que o Work guarda para o seu sistema: guarde a última cópia e freie com ela, nunca com zero.
 $tetos = $work->tetosDeConsumo(); // ['versao' => 3, 'itens' => [...]], ou nulo sem o escopo
+
+// Com medicoes_leitura: as séries de todas as conexões da empresa (35 dias sem `desde`). Guarde o hash.
+$series = $work->lerMedicoes(desde: '2026-11-01')['series'];
+
+// Com conversoes: um dia de um site, com uma linha por combinação de UTM; o mesmo dia de novo substitui.
+$work->conversoes(['versao' => 1, 'site' => 'loja', 'periodo' => '2026-12-05', 'moeda' => 'BRL',
+    'atribuicao' => 'ultimo_toque_campanha_30d',
+    'linhas' => [['utm_source' => 'meta', 'utm_medium' => 'paid_social', 'utm_campaign' => 'natal-202612',
+                  'utm_content' => '4821', 'visitas' => 31, 'cadastros' => 3, 'pagamentos' => 1, 'receita' => 49.9]],
+    'totais' => ['visitas' => 31, 'cadastros' => 3, 'pagamentos' => 1, 'receita' => 49.9]]);
+$dias = $work->lerConversoes(desde: '2026-12-01')['dias']; // com conversoes_leitura
 
 try {
     $work->leads([['ref' => 'contato-512', 'nome' => 'Ana', 'email' => 'ana@exemplo.com', 'formulario' => 'Orçamento']]);

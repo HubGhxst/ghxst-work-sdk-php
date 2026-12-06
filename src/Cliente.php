@@ -173,6 +173,57 @@ final class Cliente
     }
 
     /**
+     * As séries que todas as conexões da empresa mandaram, com ou sem métrica (escopo `medicoes_leitura`, desde a v2.2.0):
+     * `['desde', 'ate', 'hash', 'series' => [['chave', 'conexao', 'metricas', 'pontos' => [...]]]]`. Sem `$desde`, os
+     * últimos 35 dias; nunca antes dos 400 que o Work guarda. Guarde o `hash`: igual, nada mudou.
+     *
+     * @return array{desde: string, ate: string, hash: string, series: list<array<string, mixed>>}
+     */
+    public function lerMedicoes(?string $desde = null, ?string $ate = null): array
+    {
+        return $this->chamar('GET', '/medicoes'.self::periodo($desde, $ate));
+    }
+
+    /**
+     * Conversões e receita por campanha e anúncio de um site num dia (escopo `conversoes`, desde a v2.2.0). O corpo é o
+     * da saída `conversoes` do VIXITOR: `versao`, `site`, `periodo`, `moeda`, `atribuicao`, `linhas` (uma por combinação
+     * de UTM) e `totais`. O mesmo site e dia de novo substitui o dia; o corpo entra inteiro ou volta recusado. Até 2.000
+     * linhas, sem divisão (dividir apagaria a primeira metade).
+     *
+     * @param array<string, mixed> $dia
+     * @return array{recebido: bool, site: string, periodo: string, linhas: int, igual: bool}
+     */
+    public function conversoes(array $dia): array
+    {
+        $this->caber((array) ($dia['linhas'] ?? []), 2000, 'linhas de conversão');
+
+        return $this->chamar('POST', '/conversoes', $dia);
+    }
+
+    /**
+     * As conversões por campanha de todas as conexões da empresa (escopo `conversoes_leitura`, desde a v2.2.0):
+     * `['desde', 'ate', 'hash', 'dias' => [['conexao', 'site', 'periodo', 'moeda', 'totais', 'linhas' => [...]]]]`.
+     *
+     * @return array{desde: string, ate: string, hash: string, dias: list<array<string, mixed>>}
+     */
+    public function lerConversoes(?string $desde = null, ?string $ate = null): array
+    {
+        return $this->chamar('GET', '/conversoes'.self::periodo($desde, $ate));
+    }
+
+    private static function periodo(?string $desde, ?string $ate): string
+    {
+        foreach (['desde' => $desde, 'ate' => $ate] as $campo => $v) {
+            if ($v !== null && ! preg_match('/^\d{4}-\d{2}-\d{2}$/', $v)) {
+                throw new \InvalidArgumentException($campo.' precisa ser AAAA-MM-DD.');
+            }
+        }
+        $q = http_build_query(array_filter(['desde' => $desde, 'ate' => $ate], fn ($v) => $v !== null));
+
+        return $q === '' ? '' : '?'.$q;
+    }
+
+    /**
      * Contatos que chegaram por formulário, para o CRM. Único pela `ref`. Divide em lotes de 50.
      *
      * @param list<array<string, mixed>> $itens
