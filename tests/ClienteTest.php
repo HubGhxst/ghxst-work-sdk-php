@@ -188,4 +188,27 @@ final class ClienteTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
         $c->lerConversoes('01/11/2026');
     }
+
+    public function test_retrato_pede_as_secoes_e_o_relato_da_sincronia_leva_so_hash(): void
+    {
+        $t = new TransporteFalso([['status' => 200, 'corpo' => '{"agenda":{"versao":1,"hash":"a","eventos":[]}}'],
+            ['status' => 200, 'corpo' => '{"situacao":"sincronizado","divergentes":[]}']]);
+        $c = $this->cliente($t);
+        $this->assertSame([], $c->retrato(['agenda', 'comercial', 'agenda'])['agenda']['eventos']);
+        $this->assertSame('sincronizado', $c->relatarSincronia(['em' => '2026-12-08T03:00:00Z', 'ok_em' => '2026-12-08T03:00:00Z', 'erro' => null],
+            ['agenda' => ['hash' => str_repeat('a', 64)]])['situacao']);
+
+        $this->assertSame(['GET', 'https://work.exemplo.com/api/work/v1/conexao/catalogo?secoes=agenda,comercial'], [$t->pedidos[0]['metodo'], $t->pedidos[0]['url']]);
+        $this->assertSame(['puxada' => ['em' => '2026-12-08T03:00:00Z', 'ok_em' => '2026-12-08T03:00:00Z', 'erro' => null], 'secoes' => ['agenda' => ['hash' => str_repeat('a', 64)]]],
+            json_decode($t->pedidos[1]['corpo'], true));
+        $this->assertStringEndsWith('/conexao/sincronia', $t->pedidos[1]['url']);
+
+        try {
+            $c->relatarSincronia([], ['produtos' => ['hash' => 'x']]);
+            $this->fail('seção desconhecida no relato');
+        } catch (\InvalidArgumentException) {
+        }
+        $this->expectException(\InvalidArgumentException::class);
+        $c->retrato(['clientes']);
+    }
 }
