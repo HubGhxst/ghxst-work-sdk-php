@@ -20,6 +20,12 @@ final class Cliente
 {
     public const PREFIXO = '/api/work/v1/conexao';
 
+    /** As seções que `retrato()` pode pedir (`?secoes=`). `catalogo` é o par produtos e documentos. */
+    public const SECOES_DO_RETRATO = ['medicoes', 'financas', 'catalogo', 'marca', 'consumo', 'empresa', 'estrategia', 'metas', 'agenda', 'comercial'];
+
+    /** As seções que o relato da sincronia aceita (cada uma só se a conexão tem o escopo de leitura dela). */
+    public const SECOES_DA_SINCRONIA = ['empresa', 'estrategia', 'metas', 'agenda', 'comercial', 'marca'];
+
     private const LOTE = ['financas' => 100, 'medicoes' => 100, 'leads' => 50, 'pendencias' => 50, 'consumo' => 500];
 
     private readonly Transporte $transporte;
@@ -58,6 +64,52 @@ final class Cliente
     public function catalogo(): array
     {
         return $this->chamar('GET', '/catalogo');
+    }
+
+    /**
+     * O retrato da empresa (o mesmo `GET /catalogo`, docs/70 §70.5), só com as seções pedidas: `empresa`
+     * (`empresa_leitura`: segmento, contato público, redes, identidade, tipos de cliente), `estrategia` e `metas`
+     * (`estrategia_leitura`: a vigente, os planos e os KRs, com `marketing_ajuda`), `agenda` (`agenda_leitura`: os eventos
+     * marcados para divulgar, dos próximos 120 dias), `comercial` (`comercial_leitura`: só números agregados e os
+     * depoimentos autorizados), `catalogo` (produtos com versões e riscos, e documentos), `marca`, `medicoes`,
+     * `financas` e `consumo`. Sem lista, vem tudo o que a conexão pode ler. Cada seção traz `versao` e `hash`: guarde o
+     * hash e só regrave quando mudar; seção nula é "sem o escopo" ou "o módulo fora do ar lá", nunca "sumiu tudo".
+     * O contrato é o `work-retrato.json` (em `/desenvolvedores/contratos/`).
+     *
+     * @param  list<string>  $secoes
+     * @return array<string, mixed>
+     */
+    public function retrato(array $secoes = []): array
+    {
+        foreach ($secoes as $s) {
+            if (! in_array($s, self::SECOES_DO_RETRATO, true)) {
+                throw new \InvalidArgumentException("Seção desconhecida no retrato: {$s}.");
+            }
+        }
+
+        return $this->chamar('GET', '/catalogo'.($secoes === [] ? '' : '?secoes='.implode(',', array_values(array_unique($secoes)))));
+    }
+
+    /**
+     * Relata ao Work a última puxada e o hash de cada seção que o seu sistema guardou (docs/70 §70.12): o Work compara
+     * com o que entregaria agora e diz `sincronizado`, `divergente`, `falhando` ou `atrasado`. `$puxada` é
+     * `['em' => ISO 8601, 'ok_em' => ISO 8601|null, 'erro' => string|null]`; `$secoes`, `['empresa' => ['hash' => ...],
+     * 'marca' => ['versao' => int], ...]`. `metas`, `agenda` e `comercial` mudam com o dia e só são comparadas quando
+     * `ok_em` é de hoje (UTC). Mande a cada poucos minutos; nunca o conteúdo, só hash e versão.
+     *
+     * @param  array{em?: ?string, ok_em?: ?string, erro?: ?string}  $puxada
+     * @param  array<string, array{hash?: string, versao?: int}>  $secoes
+     * @return array{situacao: string, divergentes: list<string>}
+     */
+    public function relatarSincronia(array $puxada, array $secoes): array
+    {
+        foreach (array_keys($secoes) as $s) {
+            if (! in_array($s, self::SECOES_DA_SINCRONIA, true)) {
+                throw new \InvalidArgumentException("Seção desconhecida no relato: {$s}.");
+            }
+        }
+
+        return $this->chamar('POST', '/sincronia', ['puxada' => $puxada, 'secoes' => (object) $secoes]);
     }
 
     /**

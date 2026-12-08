@@ -18,6 +18,10 @@ sozinho o que hoje alguém copia à mão:
 | `medicoes_leitura` | **lê** os números que todas as conexões da empresa mandaram, com ou sem métrica (`lerMedicoes()`, desde a v2.2.0) | o seu sistema |
 | `conversoes` | conversões e receita por campanha e anúncio (UTM), por site e dia (`conversoes()`, desde a v2.2.0) | lido por outro sistema da empresa |
 | `conversoes_leitura` | **lê** as conversões por campanha da empresa (`lerConversoes()`, desde a v2.2.0) | o seu sistema |
+| `empresa_leitura` | **lê** o cadastro e a identidade: segmento, contato público, redes, missão, valores, tipos de cliente (`retrato(['empresa'])`, desde a v2.3.0) | o seu sistema |
+| `estrategia_leitura` | **lê** a estratégia vigente, os planos aprovados e as metas do ciclo, com o "marketing ajuda" do KR (`retrato(['estrategia', 'metas'])`, desde a v2.3.0) | o seu sistema |
+| `agenda_leitura` | **lê** os eventos que a empresa marcou para divulgar, dos próximos 120 dias (`retrato(['agenda'])`, desde a v2.3.0) | o seu sistema |
+| `comercial_leitura` | **lê** só números agregados do CRM e de Finanças (clientes por público, novos por origem, ticket, ciclo, CAC, orçado e realizado de Marketing) e os depoimentos autorizados; nunca nome ou contato de cliente (`retrato(['comercial'])`, desde a v2.3.0) | o seu sistema |
 
 A referência completa (cada campo, cada resposta, cada erro) está em
 <https://work.ghxst.cloud/desenvolvedores>.
@@ -34,7 +38,7 @@ O pacote ainda não está no Packagist. Aponte o Composer para este repositório
 
 ```bash
 composer config repositories.ghxst-work vcs https://github.com/HubGhxst/ghxst-work-sdk-php
-composer require ghxst/work-sdk:^2.2
+composer require ghxst/work-sdk:^2.3
 ```
 
 PHP 8.2 ou mais novo, com `curl` e `json`. Sem outras dependências.
@@ -101,6 +105,27 @@ try {
     // $e->status: 401 assinatura, 403 escopo, 409 módulo desligado, 422 corpo, 429 limite. Rede é 0.
 }
 ```
+
+### O retrato da empresa (versão 2.3)
+
+Para quem faz o marketing, o atendimento ou o site a partir do que a empresa decidiu no Work. Cada seção pede o escopo
+de leitura dela na conexão e vem com `versao` e `hash`: guarde o hash e só regrave quando mudar. Seção nula é "sem o
+escopo" ou "o módulo fora do ar lá", nunca "sumiu tudo". O contrato é o `work-retrato.json`.
+
+```php
+$r = $work->retrato(['empresa', 'agenda', 'comercial']);
+$r['empresa']['segmento'];                 // empresa_leitura; também contato_publico e redes
+$r['agenda']['eventos'];                   // agenda_leitura: o que a empresa marcou para divulgar, 120 dias
+$r['comercial']['cac'];                    // comercial_leitura: só agregados, nunca nome ou contato de cliente
+$r['comercial']['depoimentos'];            // só os que o cliente autorizou; o que some foi revogado
+
+// a cada poucos minutos: o Work compara e diz se o seu lado está em dia
+$work->relatarSincronia(['em' => $agora, 'ok_em' => $ultimaBoa, 'erro' => null],
+    ['empresa' => ['hash' => $r['empresa']['hash']], 'agenda' => ['hash' => $r['agenda']['hash']]]);
+```
+
+`estrategia` e `metas` (escopo `estrategia_leitura`) trazem a estratégia vigente, os planos aprovados e os KRs, com
+`marketing_ajuda` nos que o marketing ajuda a mover; o `catalogo` traz, de cada produto, as versões e os riscos abertos.
 
 ### Espelho de Finanças
 
