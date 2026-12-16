@@ -211,4 +211,27 @@ final class ClienteTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
         $c->retrato(['clientes']);
     }
+
+    public function test_marcos_trafego_e_inteligencia_usam_as_rotas_certas(): void
+    {
+        $t = new TransporteFalso([
+            ['status' => 202, 'corpo' => '{"gravados":1,"iguais":0,"recusados":[]}'],
+            ['status' => 200, 'corpo' => '{"desde":"2026-12-01","ate":"2026-12-16","hash":"h","marcos":[]}'],
+            ['status' => 202, 'corpo' => '{"recebido":true,"site":"noticiato","periodo":"2026-12-15","itens":3,"igual":false}'],
+            ['status' => 200, 'corpo' => '{"desde":"2026-12-01","ate":"2026-12-16","hash":"h","dias":[]}'],
+            ['status' => 200, 'corpo' => '{"resumo":{"picos_detectados":2},"melhores_dias":[]}'],
+        ]);
+        $c = $this->cliente($t);
+        $this->assertSame(1, $c->marcos([['ref' => 'artigo:1', 'aconteceu_em' => '2026-12-15T10:00:00-03:00', 'tipo' => 'conteudo_publicado', 'titulo' => 'Teste']])['gravados']);
+        $this->assertSame([], $c->lerMarcos('2026-12-01', '2026-12-16', 'post_social', 'instagram')['marcos']);
+        $this->assertTrue($c->trafego(['versao' => 1, 'site' => 'noticiato', 'periodo' => '2026-12-15', 'totais' => ['visitantes' => 10, 'sessoes' => 12, 'visualizacoes' => 20]])['recebido']);
+        $this->assertSame([], $c->lerTrafego('2026-12-01', '2026-12-16', 'noticiato')['dias']);
+        $this->assertSame(2, $c->lerInteligencia(['dias' => 30, 'metrica' => 'vixitor_visitantes'])['resumo']['picos_detectados']);
+
+        $this->assertStringEndsWith('/conexao/marcos', $t->pedidos[0]['url']);
+        $this->assertStringEndsWith('/conexao/marcos?desde=2026-12-01&ate=2026-12-16&tipo=post_social&canal=instagram', $t->pedidos[1]['url']);
+        $this->assertStringEndsWith('/conexao/trafego', $t->pedidos[2]['url']);
+        $this->assertStringEndsWith('/conexao/trafego?desde=2026-12-01&ate=2026-12-16&site=noticiato', $t->pedidos[3]['url']);
+        $this->assertStringEndsWith('/conexao/inteligencia?dias=30&metrica=vixitor_visitantes', $t->pedidos[4]['url']);
+    }
 }

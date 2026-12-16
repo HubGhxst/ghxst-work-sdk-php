@@ -26,7 +26,7 @@ final class Cliente
     /** As seções que o relato da sincronia aceita (cada uma só se a conexão tem o escopo de leitura dela). */
     public const SECOES_DA_SINCRONIA = ['empresa', 'estrategia', 'metas', 'agenda', 'comercial', 'marca'];
 
-    private const LOTE = ['financas' => 100, 'medicoes' => 100, 'leads' => 50, 'pendencias' => 50, 'consumo' => 500];
+    private const LOTE = ['financas' => 100, 'medicoes' => 100, 'leads' => 50, 'pendencias' => 50, 'consumo' => 500, 'marcos' => 200];
 
     private readonly Transporte $transporte;
 
@@ -261,6 +261,82 @@ final class Cliente
     public function lerConversoes(?string $desde = null, ?string $ate = null): array
     {
         return $this->chamar('GET', '/conversoes'.self::periodo($desde, $ate));
+    }
+
+    /**
+     * Fatos e marcos ocorridos no sistema (escopo `marcos`, docs/70 §70.13): notícias publicadas, posts sociais,
+     * lançamentos, eventos de produto. Idempotente por `ref`. Divide em lotes de 200.
+     *
+     * @param list<array<string, mixed>> $itens
+     * @return array<string, mixed>
+     */
+    public function marcos(array $itens): array
+    {
+        $saida = [];
+        foreach ($this->lotes($itens, self::LOTE['marcos']) as $lote) {
+            $saida = $this->somar($saida, $this->chamar('POST', '/marcos', ['itens' => $lote]));
+        }
+
+        return $saida;
+    }
+
+    /**
+     * Lê os marcos registrados por todas as conexões e manuais da empresa (escopo `marcos_leitura`).
+     *
+     * @return array{desde: string, ate: string, hash: string, marcos: list<array<string, mixed>>}
+     */
+    public function lerMarcos(?string $desde = null, ?string $ate = null, ?string $tipo = null, ?string $canal = null): array
+    {
+        $q = http_build_query(array_filter([
+            'desde' => $desde,
+            'ate' => $ate,
+            'tipo' => $tipo,
+            'canal' => $canal,
+        ], fn ($v) => $v !== null && $v !== ''));
+
+        return $this->chamar('GET', '/marcos'.($q === '' ? '' : '?'.$q));
+    }
+
+    /**
+     * Detalhe diário de tráfego e uso de funcionalidades por site/app (escopo `trafego`, docs/70 §70.14):
+     * top páginas, top origens, pares (página + origem) e top eventos/funcionalidades. Substitui o dia inteiro.
+     *
+     * @param array<string, mixed> $dia
+     * @return array{recebido: bool, site: string, periodo: string, itens: int, igual: bool}
+     */
+    public function trafego(array $dia): array
+    {
+        return $this->chamar('POST', '/trafego', $dia);
+    }
+
+    /**
+     * Lê o detalhe diário de tráfego e uso da empresa (escopo `trafego_leitura`).
+     *
+     * @return array{desde: string, ate: string, hash: string, dias: list<array<string, mixed>>}
+     */
+    public function lerTrafego(?string $desde = null, ?string $ate = null, ?string $site = null): array
+    {
+        $q = http_build_query(array_filter([
+            'desde' => $desde,
+            'ate' => $ate,
+            'site' => $site,
+        ], fn ($v) => $v !== null && $v !== ''));
+
+        return $this->chamar('GET', '/trafego'.($q === '' ? '' : '?'.$q));
+    }
+
+    /**
+     * Lê a análise cruzada de melhores dias, causas, uso de funcionalidades, padrões e recomendações
+     * (escopo `inteligencia_leitura`, docs/70 §70.15).
+     *
+     * @param array{dias?: int, desde?: string, ate?: string, metrica?: string, site?: string, janela_horas?: int} $filtros
+     * @return array<string, mixed>
+     */
+    public function lerInteligencia(array $filtros = []): array
+    {
+        $q = http_build_query(array_filter($filtros, fn ($v) => $v !== null && $v !== ''));
+
+        return $this->chamar('GET', '/inteligencia'.($q === '' ? '' : '?'.$q));
     }
 
     private static function periodo(?string $desde, ?string $ate): string
