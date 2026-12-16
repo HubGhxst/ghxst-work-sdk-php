@@ -22,6 +22,11 @@ sozinho o que hoje alguém copia à mão:
 | `estrategia_leitura` | **lê** a estratégia vigente, os planos aprovados e as metas do ciclo, com o "marketing ajuda" do KR (`retrato(['estrategia', 'metas'])`, desde a v2.3.0) | o seu sistema |
 | `agenda_leitura` | **lê** os eventos que a empresa marcou para divulgar, dos próximos 120 dias (`retrato(['agenda'])`, desde a v2.3.0) | o seu sistema |
 | `comercial_leitura` | **lê** só números agregados do CRM e de Finanças (clientes por público, novos por origem, ticket, ciclo, CAC, orçado e realizado de Marketing) e os depoimentos autorizados; nunca nome ou contato de cliente (`retrato(['comercial'])`, desde a v2.3.0) | o seu sistema |
+| `marcos` | fatos e atividades ocorridos no sistema: notícias publicadas, posts sociais, lançamentos, eventos de produto (`marcos()`) | Inteligência (Estratégia e metas) |
+| `marcos_leitura` | **lê** os marcos registrados por todas as conexões e manuais da empresa (`lerMarcos()`) | o seu sistema |
+| `trafego` | detalhe diário de tráfego e uso por site/app: top páginas, origens, pares e eventos/funcionalidades (`trafego()`) | Inteligência (Estratégia e metas) |
+| `trafego_leitura` | **lê** o detalhe diário de tráfego e uso da empresa (`lerTrafego()`) | o seu sistema |
+| `inteligencia_leitura` | **lê** a análise cruzada de melhores dias, causas, uso de funcionalidades, padrões e recomendações (`lerInteligencia()`) | o seu sistema |
 
 A referência completa (cada campo, cada resposta, cada erro) está em
 <https://work.ghxst.cloud/desenvolvedores>.
